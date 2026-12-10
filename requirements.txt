@@ -1,0 +1,10 @@
+# CPU-only PyTorch (much smaller download than the default GPU build)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+fastapi>=0.110
+uvicorn>=0.29
+sentence-transformers>=3.0
+groq>=0.30
+python-dotenv>=1.0
+pytest
+httpx
