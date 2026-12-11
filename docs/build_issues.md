@@ -10,10 +10,10 @@ Check the existing service with `curl http://localhost:8000/health`, or set a di
 
 VS Code did not discover the pytest tests because no test controller was registered.
 
-Run the suite directly:
+Run the full suite directly. Verbose output lists each test case and ends with a passed/failed summary:
 
 ```bash
-python -m pytest -q tests/test_api.py
+python -m pytest -v
 ```
 
 ## Missing or invalid API key
@@ -53,21 +53,19 @@ The two approaches are intentionally separate: unit tests are reliable for every
 
 ### Findings
 
-The latest 15-question run produced **11 correct answers, 1 correct refusal, and 3 request failures**. Questions 10, 13, and 15 received Groq `RateLimitError` responses, so their policy answers could not be assessed. Question 10 is answerable; questions 13 and 15 are expected refusals.
-
-The automatic checker initially marked questions 2, 7, and 12 partially correct. Manual review confirmed their answers and citations were correct: the first two contained non-breaking spaces, and the third had punctuation immediately after the amount.
+The initial 15-question run produced **11 correct answers, 2 correct refusals, and 2 failures**. Question 12 was partially correct: the answer included the repayment rule and unused-leave payout, but omitted the NGN 150,000 calculation for a NGN 300,000 certification. Question 13 received a Groq `RateLimitError`. On separate retries, Q12 remained partially correct and Q13 returned the expected refusal. The refreshed results therefore contain **11 correct answers, 3 correct refusals, and 1 failure**. Questions 13, 14, and 15 are now recorded as correct refusals.
 
 ### What to improve
 
-1. **Make fact checks format-tolerant.** Normalize Unicode text and whitespace, and allow ordinary punctuation around expected amounts. Add regression tests for non-breaking spaces and amounts followed by commas.
-2. **Handle provider limits separately from answer quality.** Respect Groq's retry guidance (including `Retry-After` when provided), use bounded backoff, and slow down batch evaluations. Record rate-limited requests as request failures rather than incorrect policy answers.
-3. **Repeat the incomplete checks.** After the quota resets or request pacing is improved, rerun questions 10, 13, and 15, then refresh the summary. Only count Q13 and Q15 as correct refusals if the app actually returns a refusal.
+1. **Support simple derived amounts in answers.** The current excerpt-only response cites the source rule but does not calculate the NGN 150,000 repayment amount for Q12.
+2. **Handle provider limits separately from answer quality.** Respect Groq's retry guidance (including `Retry-After` when provided), use bounded backoff, and slow down batch evaluations. Q13 succeeded on its separate retry.
+3. **Repeat Q12 after implementing the calculation.** Confirm the answer includes the repayment amount and citations for both the repayment rule and unused-leave payout.
 
 ## Security measures and remaining gaps
 
 - `.env` is ignored by Git; `.env.example` contains a placeholder, not a real key.
 - The API rejects missing, blank, non-string, or over-1,000-character questions with HTTP 422.
-- Citations are checked against policy text. Unsupported answers become a fixed refusal rather than being returned as verified.
+- The server checks each quote against the cited policy text and returns only verified quote excerpts as the answer; it discards generated paraphrases. If no quote can be verified, it returns the fixed refusal. This ensures answer text comes from the cited policy, though answers may be less conversational and the model still selects which excerpts are relevant.
 - Chroma data under `data/chroma/` is ignored by Git. GitHub Actions has read-only repository permissions and does not need the Groq key to run mocked tests.
 - Unexpected server errors return a generic message; provider failures are reported as HTTP 500.
 - **Not implemented:** user authentication and rate limiting. Do not expose the API publicly without adding appropriate access controls. Questions and retrieved policy sections are sent to Groq for answer generation, so follow the organization's data-sharing requirements.

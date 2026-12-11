@@ -36,12 +36,20 @@ flowchart TD
 
 ## Run the app
 
-Use Python 3.12 or later.
+After cloning the repository, open a terminal in the project root. Use Python 3.12 or later, then create and activate a virtual environment and install the dependencies:
 
 ```bash
-pip install -r requirements.txt
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 cp .env.example .env
-# Add your GROQ_API_KEY to .env
+```
+
+On Windows, activate the environment with `.venv\Scripts\activate` in Command Prompt or `.venv\Scripts\Activate.ps1` in PowerShell. Copy `.env.example` to `.env` (for example, with `Copy-Item .env.example .env` in PowerShell), then add your Groq API key as `GROQ_API_KEY=your_key_here` in `.env`. The `.env` file is git-ignored; do not commit your key.
+
+Start the app with the virtual environment activated:
+
+```bash
 python -m app.main
 ```
 
@@ -63,12 +71,27 @@ The answer model is `openai/gpt-oss-120b` on Groq by default. Set `GROQ_MODEL` t
 
 ## Tests and evaluation
 
+### Run all automated test cases
+
+From the project root, run:
+
 ```bash
-python -m pytest -q
-python evaluate.py  # run while the API is running
+python -m pytest -v
 ```
 
-GitHub Actions runs tests on pushes and pull requests targeting `main`. Require the test check in branch protection to prevent untested changes from merging. No deployment job is configured yet; if one is added to this workflow, it should depend on the `test` job. The evaluation uses 15 questions and writes results to `data/results.csv`.
+Pytest discovers and runs every automated case in `tests/`. Verbose output lists each case and ends with the number passed or failed. The suite covers the health endpoint, missing/invalid questions and invalid JSON, valid answers and citations, incorrect or unsupported citations, refusals, provider errors, and policy loading. Answers contain only policy excerpts whose citations have been verified; generated paraphrases are not returned.
+
+### Run the live 15-question evaluation
+
+This is separate from the automated tests. Start the API, then run:
+
+```bash
+python evaluate.py
+```
+
+The evaluation sends 15 questions to the running API and writes results to `data/results.csv`; it requires the API and its configured model provider to be available.
+
+GitHub Actions runs the automated tests on pushes and pull requests targeting `main`. Require the test check in branch protection to prevent untested changes from merging. No deployment job is configured yet; if one is added to this workflow, it should depend on the `test` job.
 
 ## Project files
 
@@ -81,18 +104,16 @@ GitHub Actions runs tests on pushes and pull requests targeting `main`. Require 
 
 ## 15-question evaluation results
 
-The evaluation was run against the live app. After manually checking the answers and citations:
+The latest evaluation was run against the updated live app. Its automatic first-pass summary is:
 
 | Result | Count |
 |---|---:|
 | Correct answers | 11 |
-| Correct refusals | 1 |
-| Failures | 3 |
+| Correct refusals | 3 |
+| Failures | 1 |
 
-The evaluator's first pass marked questions 2, 7, and 12 partially correct. Manual review confirmed the facts and citations were present; the checker missed non-breaking spaces in questions 2 and 7, and punctuation after the amount in question 12.
+The remaining failure was:
 
-The three failures were provider rate limits, so no answer could be evaluated:
+- **Q12:** Partially correct. The answer cited the repayment rule and unused-leave payout, but did not calculate that 50% of NGN 300,000 is NGN 150,000.
 
-- **Q10:** supplier gift worth NGN 25,000.
-- **Q13:** pension contribution, expected to be refused because the policies do not cover it.
-- **Q15:** stock-option vesting, also expected to be refused because the policies do not cover it.
+Q13 was rate-limited during the full run, then returned the expected refusal when retried separately.

@@ -1,4 +1,4 @@
-"""Run all questions in test_questions.csv against a running /ask service and write results.csv.
+"""Run all questions in data/test_questions.csv and write data/results.csv.
 
 Usage (with the API already running):
     python evaluate.py                     # uses http://localhost:8000
@@ -15,10 +15,12 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from app.rag import load_chunks, normalise
 
 BASE_URL = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8000"
+DATA_DIR = Path(__file__).resolve().parent / "data"
 
 # For each question: key facts the answer must contain (each inner list holds
 # acceptable spellings) and the doc_id#section citations it should include.
@@ -93,7 +95,7 @@ def judge(qid, response):
 
 
 def main():
-    with open("test_questions.csv", newline="", encoding="utf-8") as f:
+    with (DATA_DIR / "test_questions.csv").open(newline="", encoding="utf-8") as f:
         questions = list(csv.DictReader(f))
 
     rows = []
@@ -120,8 +122,13 @@ def main():
         })
         print(f"{qid:>2}  {outcome:<17} {notes}")
 
-    with open("results.csv", "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(f, fieldnames=["id", "question", "answered", "answer", "citations", "outcome", "notes"])
+    results_path = DATA_DIR / "results.csv"
+    with results_path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(
+            f,
+            fieldnames=["id", "question", "answered", "answer", "citations", "outcome", "notes"],
+            lineterminator="\n",
+        )
         writer.writeheader()
         writer.writerows(rows)
 
@@ -129,7 +136,7 @@ def main():
     for row in rows:
         counts[row["outcome"]] = counts.get(row["outcome"], 0) + 1
     correct, refusals = counts.get("correct", 0), counts.get("correct_refusal", 0)
-    print(f"\nWrote results.csv with {len(rows)} rows")
+    print(f"\nWrote {results_path.relative_to(DATA_DIR.parent)} with {len(rows)} rows")
     print(f"Correct answers: {correct}  Correct refusals: {refusals}  Failures: {len(rows) - correct - refusals}")
     print("Breakdown:", counts)
 

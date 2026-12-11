@@ -99,6 +99,48 @@ def test_valid_answer_keeps_exact_question_and_citation(api):
     ]
 
 
+def test_answer_uses_verified_quote_instead_of_unverified_llm_text(api):
+    client, state = api
+    quote = "Fathers and partners receive 10 working days of paternity leave at full pay."
+    set_answer(state, quote)
+    state["result"]["answer"] = "Everyone receives unlimited paternity leave."
+
+    response = client.post("/ask", json={"question": "How much paternity leave do I get?"})
+
+    assert response.status_code == 200
+    assert response.json()["answered"] is True
+    assert response.json()["answer"] == quote
+
+
+def test_answer_includes_quotes_from_each_cited_document(api):
+    client, state = api
+    quotes = [
+        {
+            "doc_id": "04_business_travel_policy",
+            "section": "4",
+            "quote": "Domestic hotels: maximum **NGN 80,000 per night**.",
+        },
+        {
+            "doc_id": "05_expense_reimbursement_policy",
+            "section": "3",
+            "quote": "Items above NGN 50,000: line manager and Finance approval.",
+        },
+    ]
+    state["result"] = {
+        "answered": True,
+        "answer": "Unverified paraphrase is not used.",
+        "citations": quotes,
+    }
+
+    response = client.post("/ask", json={"question": "Travel costs and claims"})
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/json"
+    assert set(response.json()) == {"question", "answered", "answer", "citations"}
+    assert response.json()["answer"] == "\n".join(quote["quote"] for quote in quotes)
+    assert response.json()["citations"] == quotes
+
+
 def test_wrong_section_is_corrected(api):
     client, state = api
     quote = "Fathers and partners receive 10 working days of paternity leave at full pay."

@@ -165,27 +165,24 @@ def verify_citations(raw_citations):
     return verified
 
 
-# ---------- 4. Answer generation ----------
+# ---------- 4. Evidence selection and answer assembly ----------
 
-SYSTEM_PROMPT = f"""You answer employee questions for Kestrel Nova Ltd using ONLY the policy sections provided.
+SYSTEM_PROMPT = """You answer employee questions for Kestrel Nova Ltd using ONLY the policy sections provided.
 
 Rules:
 - Use only facts stated in the sections. Never use general knowledge or guess.
 - If the sections do not contain the information needed, set "answered" to false.
-- If a question has several parts, answer every part that the sections cover. If a part is not covered, say so in the answer.
-- Simple arithmetic on figures from the sections is allowed (for example 50% of an amount); show the figures you used.
-- Answer in short, plain language, addressed to the employee.
-- For every fact in your answer, add a citation with:
+- Select only passages that directly support the answer. If multiple documents are needed, cite each one.
+- For each citation, provide:
   - "doc_id": exactly as shown in the section header
   - "section": the section number exactly as shown in the section header
   - "quote": a short passage (one sentence or bullet) copied EXACTLY, word for word, from that section
-- If the answer uses more than one document, cite each document used.
-- Cite only text your answer relies on.
+- Do not paraphrase or add facts. The service constructs the answer from the verified quote text.
 
 Reply with JSON only, in this shape:
-{{"answered": true, "answer": "...", "citations": [{{"doc_id": "...", "section": "...", "quote": "..."}}]}}
+{"answered": true, "citations": [{"doc_id": "...", "section": "...", "quote": "..."}]}
 or, when the sections do not contain the answer:
-{{"answered": false, "answer": "{REFUSAL}", "citations": []}}"""
+{"answered": false, "citations": []}"""
 
 
 class ProviderError(Exception):
@@ -224,16 +221,17 @@ def call_llm(question, chunks):
 
 
 def answer_question(question):
-    """Return {"answered", "answer", "citations"}. Raises ProviderError on LLM failure."""
+    """Return verified policy excerpts as the answer, or the fixed refusal."""
     chunks = retrieve(question)
     result = call_llm(question, chunks)
 
-    answer = str(result.get("answer", "")).strip()
     citations = verify_citations(result.get("citations"))
-    answered = result.get("answered") is True and bool(answer)
+    answered = result.get("answered") is True and bool(citations)
 
-    # An answer with no citation we can verify is unsupported, so we refuse
-    # instead of returning possibly invented policy text.
-    if not answered or not citations:
+    if not answered:
         return {"answered": False, "answer": REFUSAL, "citations": []}
+
+    # Returning only verified excerpts prevents unsupported LLM paraphrases
+    # from appearing in the answer without a corresponding source citation.
+    answer = "\n".join(citation["quote"] for citation in citations)
     return {"answered": True, "answer": answer, "citations": citations}
