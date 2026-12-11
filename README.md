@@ -68,7 +68,7 @@ python -m pytest -q
 python evaluate.py  # run while the API is running
 ```
 
-The evaluation uses 15 questions and writes results to `data/results.csv`.
+GitHub Actions runs tests on pushes and pull requests targeting `main`. Require the test check in branch protection to prevent untested changes from merging. No deployment job is configured yet; if one is added to this workflow, it should depend on the `test` job. The evaluation uses 15 questions and writes results to `data/results.csv`.
 
 ## Project files
 

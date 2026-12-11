@@ -12,8 +12,10 @@ import re
 from pathlib import Path
 
 import numpy as np
+from chromadb import PersistentClient
 
 POLICY_DIR = Path(__file__).resolve().parent.parent / "policies"
+VECTOR_DB_DIR = Path(__file__).resolve().parent.parent / "data" / "chroma"
 EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 TOP_K = int(os.getenv("TOP_K", "5"))
 GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
@@ -25,6 +27,7 @@ SECTION_RE = re.compile(r"^## (\d+)\.\s*(.+)$")
 CHUNKS = []        # list of dicts: doc_id, section, heading, title, text
 EMBEDDINGS = None  # numpy array, one normalised row per chunk
 _model = None
+_collection = None
 
 
 # ---------- 1. Loading and chunking ----------
@@ -67,18 +70,60 @@ def embed(texts):
 
 
 def build_index():
-    global CHUNKS, EMBEDDINGS
+    global CHUNKS, EMBEDDINGS, _collection
     CHUNKS = load_chunks()
     # Include the policy title and section heading so a section like
     # "## 2. Paternity leave" is easy to match even if its body is short.
-    EMBEDDINGS = embed([f"{c['title']} - {c['heading']}\n{c['text']}" for c in CHUNKS])
+    texts = [f"{c['title']} - {c['heading']}\n{c['text']}" for c in CHUNKS]
+    EMBEDDINGS = embed(texts)
+
+    VECTOR_DB_DIR.mkdir(parents=True, exist_ok=True)
+    client = PersistentClient(path=str(VECTOR_DB_DIR))
+    existing = {collection.name for collection in client.list_collections()}
+    if "company_policies" in existing:
+        client.delete_collection("company_policies")
+    _collection = client.create_collection(
+        name="company_policies",
+        metadata={"hnsw:space": "cosine"},
+    )
+    _collection.add(
+        ids=[f"{c['doc_id']}#{c['section']}" for c in CHUNKS],
+        embeddings=EMBEDDINGS.tolist(),
+        documents=texts,
+        metadatas=[
+            {
+                "type": "policy_section",
+                "doc_id": c["doc_id"],
+                "section": c["section"],
+                "heading": c["heading"],
+                "title": c["title"],
+            }
+            for c in CHUNKS
+        ],
+    )
 
 
 def retrieve(question, k=TOP_K):
     query = embed([question])[0]
-    scores = EMBEDDINGS @ query  # cosine similarity
-    best = np.argsort(-scores)[:k]
-    return [dict(CHUNKS[i], score=float(scores[i])) for i in best]
+    result = _collection.query(
+        query_embeddings=query.tolist(),
+        n_results=k,
+        include=["distances", "metadatas"],
+    )
+
+    retrieved = []
+    for metadata, distance in zip(
+        result["metadatas"][0],
+        result["distances"][0],
+    ):
+        chunk = next(
+            c
+            for c in CHUNKS
+            if c["doc_id"] == metadata["doc_id"]
+            and c["section"] == metadata["section"]
+        )
+        retrieved.append(dict(chunk, score=float(1 - distance)))
+    return retrieved
 
 
 # ---------- 3. Citation checking ----------
