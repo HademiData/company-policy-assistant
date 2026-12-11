@@ -78,3 +78,21 @@ GitHub Actions runs tests on pushes and pull requests targeting `main`. Require 
 - `data/chroma/` — local vector database, generated at runtime
 - `data/test_questions.csv` — evaluation questions
 - `docs/build_issues.md` — brief record of build issues and decisions
+
+## 15-question evaluation results
+
+The evaluation was run against the live app. After manually checking the answers and citations:
+
+| Result | Count |
+|---|---:|
+| Correct answers | 11 |
+| Correct refusals | 1 |
+| Failures | 3 |
+
+The evaluator's first pass marked questions 2, 7, and 12 partially correct. Manual review confirmed the facts and citations were present; the checker missed non-breaking spaces in questions 2 and 7, and punctuation after the amount in question 12.
+
+The three failures were provider rate limits, so no answer could be evaluated:
+
+- **Q10:** supplier gift worth NGN 25,000.
+- **Q13:** pension contribution, expected to be refused because the policies do not cover it.
+- **Q15:** stock-option vesting, also expected to be refused because the policies do not cover it.
